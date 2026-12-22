@@ -1,7 +1,8 @@
+mod gmime;
 mod util;
 
-use mail_parser::MessageParser;
 use std::collections::HashMap;
+use std::ffi::CStr;
 use std::io::{BufRead, Write, stderr, stdin, stdout};
 use util::join_write_bytes;
 
@@ -107,27 +108,23 @@ fn main() -> std::io::Result<()> {
                                         "|{}",
                                         if match sessions.get(session) {
                                             None => true,
-                                            Some(mail) =>
-                                                match MessageParser::new().parse_headers(mail) {
-                                                    None => {
-                                                        writeln!(std_err, "Malformed eMail:")?;
-                                                        std_err.write_all(mail)?;
-                                                        writeln!(std_err, ".")?;
-                                                        true
-                                                    }
-
-                                                    Some(mail) =>
-                                                        match mail.header("X-Google-Group-Id") {
-                                                            None => true,
-                                                            Some(_) => {
-                                                                writeln!(
-                                                                    std_err,
-                                                                    "Google Group detected"
-                                                                )?;
-                                                                false
-                                                            }
-                                                        },
-                                                },
+                                            Some(mail) => match gmime::has_header(
+                                                mail,
+                                                CStr::from_bytes_with_nul(b"X-Google-Group-Id\0",)
+                                                    .unwrap(),
+                                            ) {
+                                                None => {
+                                                    writeln!(std_err, "Malformed eMail:")?;
+                                                    std_err.write_all(mail)?;
+                                                    writeln!(std_err, ".")?;
+                                                    true
+                                                }
+                                                Some(false) => true,
+                                                Some(true) => {
+                                                    writeln!(std_err, "Google Group detected")?;
+                                                    false
+                                                }
+                                            },
                                         } {
                                             writeln!(std_err, "Allowing")?;
                                             "proceed"
